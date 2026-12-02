@@ -1,0 +1,10 @@
+{
+  "name": "neon-swarm-entry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "screenshots": "node tools/screenshot.mjs",
+    "check": "node --check game/src/config.js && node --check game/src/random.js && node --check game/src/input.js && node --check game/src/main.js && node --check game/src/render.js && node --check game/src/shots.js && node --check game/src/world.js"
+  }
+}
