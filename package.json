@@ -5,6 +5,9 @@
   "scripts": {
     "test": "node --test",
     "screenshots": "node tools/screenshot.mjs",
-    "check": "node --check game/src/config.js && node --check game/src/random.js && node --check game/src/input.js && node --check game/src/main.js && node --check game/src/render.js && node --check game/src/shots.js && node --check game/src/world.js"
+    "smoke": "node tools/smoke.mjs",
+    "dossier": "MAKEFUN_OUTPUT_DIR=out node main.ts",
+    "verify": "node tools/verify.mjs",
+    "check": "node --check game/src/config.js && node --check game/src/random.js && node --check game/src/input.js && node --check game/src/main.js && node --check game/src/render.js && node --check game/src/shots.js && node --check game/src/world.js && node --check tests/world.test.mjs && node --check tools/browser.mjs && node --check tools/screenshot.mjs && node --check tools/smoke.mjs && node --check tools/verify.mjs && node --check tools/analyze.mjs && node --check tools/offscreen.mjs && node --check tools/probe.mjs && node --check serve.ts && node --check main.ts"
   }
 }

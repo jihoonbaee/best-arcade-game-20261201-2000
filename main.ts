@@ -5,9 +5,9 @@
 // (/output in the grader's container, MAKEFUN_OUTPUT_DIR outside it) and writes dossier.json there —
 // the summary the judge reads — with the vendored make.fun library. NEON SWARM is a neon canvas
 // arcade shooter: steer the ship, chain kills into a x8 combo, and survive deterministic seeded
-// waves of five enemy kinds (drones, darts, tanks, weavers, bombers), with pickups, shields, pause
-// and a game-over screen. Four PNG screenshots in screenshots/ back it; the first by name is the
-// cover.
+// waves of five ordinary enemy kinds and a Sentinel boss every five waves, with icon pickups,
+// particles, shockwaves, bullet trails and camera shake. Four native browser PNG screenshots in
+// screenshots/ back it; the first by name is the cover.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -53,8 +53,10 @@ try {
   process.exitCode = 1;
 }
 
-const screenshotCount = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
-console.log(`${GAME_TITLE}: dossier.json written (${screenshotCount} screenshots)`);
+if (!process.exitCode) {
+  const screenshotCount = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
+  console.log(`${GAME_TITLE}: dossier.json written (${screenshotCount} screenshots)`);
+}
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
 

@@ -1,101 +1,149 @@
 # BUILD-REPORT.md
 
 Entry: **NEON SWARM** — make.fun bounty `best-arcade-game-20261201-2000`.
-Deadline: 3 Dec 2026 03:00 WIB. Build finished 1 Dec 2026; polish round finished 2 Dec 2026,
-both well before deadline.
 
-## What was built
+## V2 visual upgrade — COMPLETE, 2 December 2026
 
-A complete, self-contained arcade shooter in a plain 2D canvas. The entry is the `game/` directory:
-`index.html` plus six ES modules, no third-party library and no network request. It runs offline in
-any desktop browser.
+Round 2 cutoff: **2 December 2026, 15:00 WIB**. Relaunch, implementation, all four screenshot
+captures and individual visual reviews, tests, browser checks, and dossier dry-run were completed
+in one continuous session. Final checks were green by **12:10 WIB**, ahead of the supplied cutoff.
+The earlier bounty deadline is 3 December 2026, 03:00 WIB.
 
-### Files in the entry (`game/`)
+### Layout and visual fixes
 
-| File | Bytes | Role |
+The old cover had a crowded wave/combo display and huge filled nebula discs across the center.
+Its software screenshot canvas also failed to scale filled paths and bitmap text correctly. V2
+rebuilds the renderer and uses **native Chromium Canvas 2D page captures**.
+
+Every screen element now has a dedicated logical zone in the fixed 1280×720 field:
+
+| Element | Bounds | Enforcement |
+| --- | --- | --- |
+| Main HUD | y=0–84 | Drawn after combat; never translated by shake |
+| Combo | x=628–860, y=12–72 | Dedicated column and hard clip |
+| Wave announcement | x=28–424, y=100–148 | Dedicated clipped status box |
+| Boss health | x=460–1252, y=100–148 | Separate status box |
+| Combat | y=164–678 | All enemies, effects, floating scores and shake clipped here |
+| Footer | y=682–720 | Controls and active power-up indicators |
+
+The combo cannot cross the announcement, and combat cannot paint into either zone. Native font
+metrics also verify wave/combo/banner separation at **1280×720, 880×640, and 640×360** viewports.
+Nebula gradients are clipped to the **outer 144 pixels on each side**: the central **992 pixels**
+receive no nebula. A browser pixel check confirms the center stays identical while edge nebula
+animates. Enemies have distinct outlined silhouettes and cores; the ship has a visible engine,
+shield and rapid indicator. Title, pause and game-over panels were rebuilt with fitted text.
+
+### Combat features
+
+- **Boss every five waves:** exactly one Sentinel leads waves 5, 10, 15, etc. It hovers in the
+  arena, moves laterally, fires aimed five-shot fans, and gains health in later boss waves. The
+  dedicated health bar tracks real hit points. A defeated boss clears its hostile shots and
+  guarantees a gem, shield and rapid pickup.
+- **Power-up drops with icons:** ordinary kills drop pickups probabilistically; diamond = score,
+  shield = one absorbed hit, lightning = rapid fire for six seconds. Pickups have framed icons
+  and active effects also appear in the footer.
+- **Explosions:** kills emit directional particles, bright sparks, floating score and expanding,
+  fading shockwave rings. Boss deaths emit 110 particles and a larger shockwave.
+- **Bullet trails:** player shots have fading gold tails; hostile shots have red streaks and
+  bright cores. The ship has a muzzle flash and animated exhaust.
+- **Screen shake:** kills and damage create a decaying camera impulse. Only the combat view
+  moves. Browser pixel checks prove the entire HUD/status area stays fixed during maximum shake.
+
+Also fixed bomber fragment spawning when a destroyed enemy's pooled slot is reused, emitted the
+existing kill event, cleared the combo timer on damage, and prevented damage after a run ends.
+The game remains a seeded, fixed-step simulation with no third-party runtime dependencies.
+
+### Screenshots — all four replaced and viewed
+
+Every final screenshot is an unedited **1280×720 native browser PNG**. Each was opened and viewed
+individually at full size, then its actual **384×216 (30%)** preview was opened and viewed
+individually. The first review caught a floating score crossing a pickup and a title best-score
+line crossing the backdrop ship. Both were fixed, all four scenes were re-shot, and all final
+images and previews were viewed again. The last cleanup capture was byte-identical to that
+reviewed set, confirmed by SHA-256 hashes.
+
+| File | Bytes | Final scene and visual verdict |
 | --- | ---: | --- |
-| `index.html` | 814 | Loads the module, sets up the canvas, a screen-reader status line |
-| `src/config.js` | 2,389 | Every tuning number and colour in one place |
-| `src/random.js` | 420 | Seeded RNG (mulberry32) — the same seed always plays the same game |
-| `src/input.js` | 1,693 | Keyboard + pointer input, queued one-shot actions |
-| `src/world.js` | 15,070 | Rules and state only: waves, spawning, collisions, combo, pickups, particles, floating score text |
-| `src/render.js` | 15,087 | Drawing only: field, enemies, ship, HUD, panels, wave banner, glow/muzzle-flash/sparks, floating text |
-| `src/main.js` | 4,292 | Boot, the fixed-step loop, screens, best-score persistence, `?shot=` staging |
-| `src/shots.js` | 8,383 | Deterministic autopilot + scene staging behind `?shot=cover|gameover|title|chaos` |
+| `screenshots/1-cover.png` | 222,337 | Wave 5 Sentinel, combo x5, 13 enemies, 5 hostile shots, all 3 icon drops, 25 particles and a live shockwave. Wave, combo, ship, pickups and +60 are separate and readable. |
+| `screenshots/2-gameover.png` | 105,527 | Real losing run at wave 5; final score 1,995; last-hit explosion and hostile volley remain behind the clear game-over panel. Score and retry action read at thumbnail size. |
+| `screenshots/3-title.png` | 118,329 | Large NEON SWARM title, pickup legend and launch action. Supporting text fits its panel; title and launch read immediately at thumbnail size. |
+| `screenshots/4-chaos.png` | 257,519 | Wave 10 Sentinel at low health, combo x8, 20 enemies, all 3 drops, 56 particles, 2 shockwaves and 2 score floats. Boss, max combo, ship and rings remain distinct at thumbnail size. |
 
-Total `game/`: **48,148 bytes across 8 files** — far under the 48 MiB / 993-file caps.
+Cover/chaos are explicitly composed deterministic fixtures using real game spawners, bullets,
+collisions and simulated effects. Their opening scores are staged values. Game over is an actual
+losing autopilot run; title is the game's actual title screen. No screenshot compositing is used.
 
-### Gameplay
+Detailed review: `visual-review/REVIEW.md`. Browser version, dimensions, image hashes, scene state
+and effect counts: `visual-review/capture-manifest.json`. Previews are outside `screenshots/`.
+The four base64 twins are in `screenshots-b64/` and decode byte-for-byte to the reviewed PNGs.
 
-- Steer left/right; the gun fires automatically. Move with `←/→` or `A/D`, start with `Space`,
-  pause with `P`/`Escape`.
-- Five enemy kinds appear across waves: drone, dart, tank, weaver, bomber (the tanky/exotic kinds
-  arrive later). Falling speeds scale with the wave, capped.
-- Combo: each kill steps a multiplier up to **x8**; the combo decays if you go 2.6 s without a
-  kill. A close-range kill (within 175 px) is worth double. A kill pops a floating **+score** text
-  that rises and fades beside the action.
-- Pickups fall from kills: gem (+150), shield (absorbs a hit), rapid (double fire rate 6 s).
-- Three lives. Game over screen shows the final score and the best score (kept in localStorage).
-- Waves are deterministic from the URL seed; wave clears advance to the next wave.
+### Verification
 
-## Polish round (2 Dec 2026)
+- **Syntax:** every game module, test, development tool, `serve.ts` and `main.ts` passes
+  `node --check` through `node --run check`.
+- **World tests:** `node --test` passes **12/12**: full-state seeded determinism; a 300-second
+  autopilot invariant run; exact game-over signaling; harmless title backdrop; fifth-wave boss
+  cadence and arrival; hovering/health/volleys; boss defeat/drop/effect cleanup; bomber pool reuse;
+  all pickup effects; hostile damage/shields/invulnerability/reset; disjoint layout zones; and
+  peak fixtures containing live bosses, drops, bullets, particles and shockwaves.
+- **Native browser:** launch, visible keyboard steering, frozen paused pixels, keyboard and
+  pointer resume; actual font-bound separation at three viewport sizes; animated nebula edges
+  with unchanged center; stationary HUD during maximum shake; correct MIME types; blocked
+  traversal; no page errors; no external network requests. Evidence: `visual-review/browser-checks.json`.
+- **Dossier:** `MAKEFUN_OUTPUT_DIR=out node main.ts` exits successfully with **four screenshots
+  and zero refusals**. `node tools/verify.mjs` confirms canonical equality with the scorer's
+  `buildDossier`, exact source/output file equality, all screenshot hashes and embedded image
+  bytes, PNG signatures/dimensions, base64 twin equality and all caps.
+- **Packaging cleanup:** seven stale v1 JPG/base64 artifacts initially survived inside
+  `screenshots/` and caused the first dry-run refusal. Removed those known artifacts; capture
+  now removes them on regeneration. The final screenshot directory contains exactly four PNGs.
+  A failed dossier build also no longer logs a false success message.
 
-Two changes, both verified below, to fix the one weak spot the review flagged — the cover
-screenshot was too empty for a judge who scores screenshots first.
+| Final measurement | Actual | Cap |
+| --- | ---: | ---: |
+| Game files / entries including `src/` | 8 / 9 | 993 entries |
+| Game bytes | 57,730 | 50,331,648 |
+| `index.html` bytes | 814 | 1,048,576 |
+| Screenshots | 4 | 4 |
+| Largest screenshot | 257,519 | 262,144 |
+| Dossier text bytes | 58,330 | 163,840 |
+| Complete dossier bytes | 998,810 | 4,194,304 |
 
-1. **Denser staged screenshots.** `1-cover.png` is now a wave 5 mid-fight: 15 enemies of four
-   kinds on screen, with bullets, particles, a floating score text, **combo x5** and the shield
-   bubble. `4-chaos.png` is now wave 9 with **32 enemies** including bombers, **combo x8**, a
-   bomber burst, and the shield effect. The scenes are still staged by playing the real rules: the
-   autopilot plays forward to the target wave and combo, then a wall of enemies is spawned with the
-   game's own `spawnEnemy` and a short burst of real play runs, so the frame is what a real game
-   looks like and stays deterministic per seed. `2-gameover.png` and `3-title.png` are unchanged.
-2. **Visual richness in `render.js`** so frames read as alive at thumbnail size: enemy glow trails,
-   a muzzle flash while the gun fires, white hit sparks on a damaged enemy, a subtle nebula and a
-   grid pulse driven by the game clock, and the floating score text.
+Canonical output: **`out/dossier.json`**, with `out/game/` and `out/screenshots/` matching the
+reviewed source and images. Machine-readable result: `visual-review/verification.json`.
 
-## Screenshots
+### Continuous-session checkpoints
 
-Four **880x640** frames rendered with the game's own `render.js` (see "Verification"), saved as PNG
-with a base64 text twin each in `screenshots-b64/` (outside `screenshots/`: the dossier counts every
-file in `screenshots/` as an entry image, max 4, so the `.b64` files stay out of the entry). The
-starter JPGs were deleted.
+1. **Inspection written:** inspected restored source, all four original PNGs, capture tool and
+   dossier builder; baseline **4/4 tests passed**. Marked DONE.md as v2 in progress and continued.
+2. **Implementation written:** documented dedicated zones, edge clipping, Sentinel, pickups and
+   combat effects; **12/12 tests passed**. Continued directly to capture and visual review.
+3. **Visual review written:** regenerated and opened all four final PNGs and all four 30%
+   previews; recorded per-scene findings and byte sizes. Continued directly to final validation.
+4. **Completion written:** browser checks and canonical dossier verification pass; stale capture
+   artifacts removed; README, this v2 report, verification evidence and DONE.md finalized.
 
-| File | Bytes | Scene |
-| --- | ---: | --- |
-| `1-cover.png` | 27,256 | Wave 5 mid-fight: 15 enemies of four kinds, bullets, particles, floating score, combo x5, shield (seed 7) |
-| `2-gameover.png` | 23,461 | Game over panel with the final score (seed 7) |
-| `3-title.png` | 23,635 | Title screen (seed 1) |
-| `4-chaos.png` | 31,026 | Wave 9: 32 enemies incl. bombers, combo x8, bomb burst + shield (seed 18) |
-
-Each PNG is a valid 880x640 RGBA non-interlaced PNG, every file >10 KB, and the four frames are
-visually distinct (different screens, enemy compositions and HUD values).
-
-## Verification
-
-1. **Syntax** — `node --check` passes on every module (`game/src/*.js` and the dev tools).
-2. **Serve** — `node serve.ts` serves `game/`; `index.html`, `src/main.js`, `src/world.js` all
-   return 200 with the right MIME types, and a path-traversal probe returns 404.
-3. **World-logic tests** — `node --test` (in `tests/world.test.mjs`) passes 4/4:
-   - same seed plays the same game (determinism);
-   - invariants hold under the autopilot for a 300 s run (finite non-decreasing score, lives in
-     range, combo in range, ship inside the field, enemies leave cleanly);
-   - `EVENT_OVER` fires exactly when lives hit zero;
-   - the title backdrop (`harmless`) never hurts the player.
-4. **Headless render** — the screenshot tool renders every scene with the real `render.js` and
-   encodes real PNG frames; the `.b64` twin decodes byte-for-byte back to the same PNG. The staged
-   scenes were checked for density on top of the render: cover holds 15 active enemies (drone,
-   dart, tank, weaver), 3 bullets, 14 particles, a floating score text and combo 5; chaos holds 32
-   active enemies (all five kinds), 34 particles, 2 floating score texts, a shield and combo 8.
-5. **Caps** — `main.ts` builds the dossier with the scorer's caps; `game/` is 48,148 bytes over 8
-   files, `screenshots/` holds exactly 4 images all under 256 KiB and valid PNG, and `index.html`
-   is 814 bytes. No refusals expected.
-
-## Reproduce
+### Reproduce
 
 ```sh
-node serve.ts                  # play it
-node --test                    # run the world-logic tests
-node tools/screenshot.mjs      # regenerate the four 880x640 PNGs + .b64 twins
-MAKEFUN_OUTPUT_DIR=out node main.ts   # build the dossier locally to check refusals
+node serve.ts                       # game at http://localhost:8080
+node --run check                    # syntax for source, tests and tools
+node --test                         # 12 world/regression tests
+node tools/screenshot.mjs            # four native PNGs, base64 twins, thumbnails, manifest
+node tools/smoke.mjs                 # controls, renderer boundaries, offline and serving checks
+MAKEFUN_OUTPUT_DIR=out node main.ts  # build the dossier under the scorer's caps
+node tools/verify.mjs                # canonical dossier and file/image/hash checks
+node tools/analyze.mjs               # summarize captured scene density/effects
 ```
+
+The game needs only a browser. Node 22+ runs the development commands (this VM: Node 24.22.1).
+Capture/smoke use a development-only Playwright Core install and Chromium. The tools discover this
+VM's existing installation; `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` can override their locations.
+
+## Earlier build baseline
+
+V1 shipped the eight-file canvas shooter, five ordinary enemy kinds, x8 combo, probabilistic
+gem/shield/rapid drops, three lives, seeded waves, title/pause/game-over screens and saved best
+score. The initial polish staged denser wave-5/wave-9 frames, but the restored screenshots still
+had nebula and text defects. V2 above replaces those visuals and screenshots and adds the actual
+boss mechanics and combat effects requested for Round 2.
