@@ -4,7 +4,7 @@
 //
 // ?seed=N fixes the swarm. ?shot=cover|gameover|title|chaos (with &seed=N) stages that scene
 // instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, LIVES, STEP } from './config.js';
+import { BEST_KEY, LAYOUT, LIVES, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_HIT, EVENT_OVER, EVENT_PICKUP } from './world.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
@@ -41,6 +41,15 @@ function saveBest(value) {
 
 function runShot(name) {
   const scene = stageShot(name, world);
+  const s = world.state;
+  window.__shotMeta = {
+    scene: name, screen: scene.screen, seed, wave: s.wave, combo: s.combo, score: s.score,
+    lives: s.lives, waveBanner: s.waveBanner, shake: s.shake, layout: LAYOUT,
+    counts: Object.fromEntries(['enemies', 'bullets', 'enemyShots', 'pickups', 'particles', 'shockwaves', 'floats']
+      .map((key) => [key, s[key].filter((item) => item.active).length])),
+    boss: s.enemies.filter((e) => e.active && e.kind === 5).map((e) => ({ hp: e.hp, maxHp: e.maxHp })),
+    pickupKinds: s.pickups.filter((p) => p.active).map((p) => p.kind),
+  };
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best);

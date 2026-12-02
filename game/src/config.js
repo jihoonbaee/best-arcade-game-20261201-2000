@@ -3,14 +3,26 @@
 
 export const FIELD = { width: 1280, height: 720 };
 
+// These zones are shared by the renderer and its layout checks. The HUD, wave announcement,
+// boss health bar and action each have separate bounds, even while the camera shakes.
+export const LAYOUT = {
+  hud: { x: 0, y: 0, width: 1280, height: 84 },
+  combo: { x: 628, y: 12, width: 232, height: 60 },
+  banner: { x: 28, y: 100, width: 396, height: 48 },
+  boss: { x: 460, y: 100, width: 792, height: 48 },
+  arena: { x: 0, y: 164, width: 1280, height: 514 },
+  footer: { x: 0, y: 682, width: 1280, height: 38 },
+  nebulaEdge: 144,
+};
+
 /** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
 
 export const PLAYER = {
-  width: 46,
-  height: 34,
+  width: 62,
+  height: 44,
   speed: 440,
-  y: 634,
+  y: 616,
   invulnerable: 1.8,
   shieldInvulnerable: 0.7,
   fireInterval: 0.15,
@@ -33,24 +45,27 @@ export const PICKUP = {
   speed: 120,
 };
 
-export const WAVE = { banner: 1.7, clearDelay: 0.9, maxCount: 42 };
+export const WAVE = { banner: 1.7, clearDelay: 0.9, maxCount: 42, bossEvery: 5 };
+
+export const BOSS = { hoverY: 190, fireInterval: 1.15, shotSpeed: 195 };
 
 /** Floating "+score" text that rises off a kill and fades, for the action's score feedback. */
 export const FLOAT = { life: 0.85, rise: 62 };
 
-/** Enemy kinds, fixed indices: drone, dart, tank, weaver, bomber. */
+/** Enemy kinds, fixed indices: drone, dart, tank, weaver, bomber, sentinel boss. */
 export const ENEMIES = [
   { name: 'drone', w: 34, h: 26, hp: 1, points: 10, vy: 100, color: '#ff5252' },
   { name: 'dart', w: 26, h: 30, hp: 1, points: 15, vy: 210, vx: 130, color: '#ff7bd5' },
   { name: 'tank', w: 64, h: 46, hp: 5, points: 40, vy: 55, color: '#4dabf7' },
   { name: 'weaver', w: 38, h: 34, hp: 2, points: 25, vy: 95, amp: 95, color: '#63e06e' },
   { name: 'bomber', w: 40, h: 34, hp: 2, points: 30, vy: 68, color: '#ffd43b' },
+  { name: 'sentinel', w: 284, h: 112, hp: 52, points: 1200, vy: 160, color: '#ff617e' },
 ];
 
 /** How enemy fall speeds grow with the wave; the last wave is not a ceiling, just gentler. */
 export const SPEED_SCALE = { perWave: 0.03, max: 1.35 };
 
-export const POOL_SIZE = { enemies: 48, bullets: 48, pickups: 16, particles: 256, floats: 24 };
+export const POOL_SIZE = { enemies: 48, bullets: 48, enemyShots: 96, pickups: 16, particles: 384, floats: 24, shockwaves: 24 };
 
 export const PALETTE = {
   backdrop: '#070a12',
@@ -69,7 +84,7 @@ export const PALETTE = {
   banner: '#ff4d6d',
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+export const FONT = '"DejaVu Sans", system-ui, sans-serif';
 
 /** Where the best score is kept between visits (this browser only). */
 export const BEST_KEY = 'neon-swarm.best';

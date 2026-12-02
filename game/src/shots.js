@@ -1,29 +1,16 @@
-// The screenshot scenes behind ?shot=cover|gameover|title|chaos. Each one plays the real rules
-// forward from a fresh world for a fixed number of steps, steered by a deterministic autopilot
-// (look ahead each way the ship could be, stay in the safest column, favour a column that shoots),
-// so the frame is what a real game looks like and the same seed always gives the same frame. The
-// cover and chaos scenes then compose their frame: once the run has reached the target wave and
-// combo, a wall of mixed enemies is spawned with the game's own spawner so the screenshot shows a
-// dense mid-fight, plus a short burst of real play for the bullets, muzzle flash, hit sparks and
-// floating score text to be in flight.
-import { COMBO, ENEMIES, FIELD, PLAYER, STEP } from './config.js';
-import { ENEMY_WEAVER, EVENT_OVER, PICKUP_SHIELD } from './world.js';
+// Deterministic screenshot fixtures use the actual spawners, collisions and fixed-step effects.
+// Cover/chaos compose a peak fight; game over is reached by playing a real losing run.
+import { COMBO, ENEMIES, FIELD, PICKUP, PLAYER, STEP } from './config.js';
+import { ENEMY_BOSS, ENEMY_WEAVER, EVENT_OVER } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const SAMPLE = 1 / 30;
 const HORIZON = 0.85;
 const SWEEP_HALF = 1.2;
 const MAX_SECONDS = 300;
-const COMPOSE_SECONDS = 0.34;
-
-/** A deterministic 0..1 that looks random, so the composed wall never repeats yet is seeded. */
-function jitter(index) {
-  let t = (index * 2654435761) >>> 0;
-  t = (t ^ (t >>> 15)) >>> 0;
-  return ((t * 9301 + 49297) % 233280) / 233280;
-}
 
 function enemyAt(enemy, t) {
+  if (enemy.kind === ENEMY_BOSS) return { x: enemy.x, y: Math.min(190, enemy.y + enemy.vy * t) };
   if (enemy.kind === ENEMY_WEAVER) {
     const spec = ENEMIES[enemy.kind];
     return { x: enemy.baseX + Math.sin(enemy.phase + t * 3.2) * spec.amp, y: enemy.y + enemy.vy * t };
@@ -45,6 +32,12 @@ function safeTime(state, center, horizon) {
       const e = enemyAt(enemy, t);
       if (e.y + enemy.h <= p.y || e.y >= p.y + p.height) continue;
       if (e.x < px + half + 5 && e.x + enemy.w > px - half - 5) return t;
+    }
+    for (const shot of state.enemyShots) {
+      if (!shot.active) continue;
+      const x = shot.x + shot.vx * t;
+      const y = shot.y + shot.vy * t;
+      if (y > p.y - 8 && y < p.y + p.height + 8 && Math.abs(x - px) < half + 12) return t;
     }
   }
   return Infinity;
@@ -75,7 +68,7 @@ export function autopilot(state, weak) {
   for (const pickup of state.pickups) {
     if (pickup.active && (lowestPickup === null || pickup.y > lowestPickup.y)) lowestPickup = pickup;
   }
-  const pull = lowestPickup ? lowestPickup.x + 13 : FIELD.width / 2;
+  const pull = lowestPickup ? lowestPickup.x + PICKUP.size / 2 : FIELD.width / 2;
   const low = Math.max(p.width / 2, center - reach);
   const high = Math.min(FIELD.width - p.width / 2, center + reach);
   const targets = new Set();
@@ -104,51 +97,51 @@ export function autopilot(state, weak) {
   return 0;
 }
 
-/** Spawn `mix` enemies (a list of kinds) as a dense wall across the playfield, kept clear of the HUD and the ship. */
-function addWall(world, mix, rows) {
-  const rowGap = 116;
-  const top = 122;
-  const margin = 26;
-  const per = Math.ceil(mix.length / rows);
-  for (let row = 0; row < rows; row += 1) {
-    const slice = mix.slice(row * per, row * per + per);
-    const n = slice.length;
-    for (let i = 0; i < n; i += 1) {
-      const kind = slice[i];
-      const spec = ENEMIES[kind];
-      const slot = row * per + i;
-      const x = margin + (i * (FIELD.width - 2 * margin - spec.w)) / Math.max(1, n - 1) + (jitter(slot * 7 + 3) - 0.5) * 80;
-      const y = top + row * rowGap + (jitter(slot * 13 + 1) - 0.5) * 30;
-      world.spawnEnemy(kind, Math.max(2, Math.min(FIELD.width - spec.w - 2, x)), y);
-    }
+function composeFight(world, chaos) {
+  world.reset();
+  const s = world.state;
+  s.wave = chaos ? 10 : 5;
+  s.elapsed = chaos ? 97.4 : 48.2;
+  s.score = chaos ? 48320 : 18420;
+  s.kills = chaos ? 216 : 87;
+  s.bossesDefeated = chaos ? 1 : 0;
+  s.spawnQueue = [];
+  s.waveBanner = 1.2; // Deliberately present alongside combo: this is the overlap regression scene.
+  s.player.x = chaos ? 770 : 610;
+  s.player.shield = 1;
+  s.player.rapid = chaos ? 5.8 : 4.2;
+  const boss = world.spawnEnemy(ENEMY_BOSS, 498, 190);
+  boss.phase = chaos ? 0.55 : -0.55;
+  boss.hp = Math.round(boss.maxHp * (chaos ? 0.31 : 0.68));
+  boss.fireTimer = 0;
+  const formation = chaos ? [
+    [2, 83, 218], [1, 244, 222], [3, 1104, 238], [4, 978, 292],
+    [0, 54, 366], [4, 217, 338], [1, 375, 363], [2, 534, 356], [3, 1028, 396], [2, 1162, 366],
+    [3, 110, 482], [1, 285, 472], [4, 446, 513], [0, 662, 484], [1, 1118, 512],
+    [0, 195, 570], [2, 1003, 565],
+  ] : [
+    [2, 80, 238], [1, 254, 216], [0, 999, 236], [3, 1155, 255],
+    [0, 172, 355], [3, 353, 350], [4, 885, 359], [2, 1102, 376],
+    [1, 66, 469], [2, 278, 468], [0, 945, 486], [1, 1168, 530],
+  ];
+  for (const [kind, x, y] of formation) world.spawnEnemy(kind, x, y);
+  // A real shot destroys this target; the capture catches its shockwave and sparks in expansion.
+  const target = world.spawnEnemy(chaos ? 4 : 0, s.player.x + 15, 490);
+  target.hp = 1;
+  for (let i = 0; i < 26; i += 1) world.step(STEP, 0, false);
+  const drops = chaos ? [[430, 435], [640, 445], [1120, 470]] : [[430, 425], [760, 446], [1060, 500]];
+  for (let kind = 0; kind < 3; kind += 1) world.spawnPickup(kind, ...drops[kind]);
+  // A second impact away from the first keeps floating scores and explosions legible.
+  if (chaos) {
+    const target2 = world.spawnEnemy(0, 897, 448);
+    const bullet = s.bullets.find((item) => !item.active);
+    Object.assign(bullet, { active: true, x: target2.x + 13, y: target2.y + 34, age: 0.16 });
+    for (let i = 0; i < 6; i += 1) world.step(STEP, 0, false);
   }
-}
-
-/**
- * A short burst of real play after the wall: a small column of 1hp drones hangs in the gun's lane
- * above the ship so the burst kills them mid-frame, leaving their floating score text, particles
- * and hit flashes, then the lane is clear again so a bullet is in flight and the muzzle flash is
- * on at the moment the frame is drawn. A bomber for the chaos scene hangs higher and bursts before
- * the drones die. A tank sits out of the lane as lasting density. Nothing ever reaches the player.
- */
-function addNearAction(world, state, bomber) {
-  const cx = state.player.x + state.player.width / 2;
-  const top = state.player.y - 170;
-  world.spawnEnemy(2, Math.max(0, cx - 74), top);
-  if (bomber) world.spawnEnemy(4, Math.max(0, cx - 34), top);
-  world.spawnEnemy(0, Math.max(0, cx - 8), top + 40);
-  world.spawnEnemy(0, Math.max(0, cx + 6), top + 72);
-}
-
-/**
- * Step a few frames until a bullet is in flight again: right after the burst every shot flies free
- * for a beat, so the composed frame reliably shows the muzzle flash and a bullet, not an empty gun.
- */
-function settleShot(world) {
-  for (let index = 0; index < 10; index += 1) {
-    for (const bullet of world.state.bullets) if (bullet.active) return;
-    world.step(STEP, 0, false);
-  }
+  s.combo = chaos ? 8 : 5;
+  s.comboTimer = COMBO.window * 0.84;
+  s.waveBanner = 0.8;
+  return { screen: SCREEN_PLAY, best: s.score };
 }
 
 /**
@@ -156,37 +149,19 @@ function settleShot(world) {
  * return the screen to draw over it and the best score to show.
  */
 export function stageShot(name, world) {
+  if (name === 'cover' || name === 'chaos') return composeFight(world, name === 'chaos');
   if (name !== 'cover' && name !== 'gameover' && name !== 'chaos') {
     for (let index = 0; index < 4.5 / STEP; index += 1) world.step(STEP, 0, true);
+    for (const [kind, x, y] of [[2, 62, 270], [1, 1148, 214], [3, 80, 529], [4, 1154, 515]]) world.spawnEnemy(kind, x, y);
     return { screen: SCREEN_TITLE, best: 0 };
   }
-  const weak = name === 'gameover';
   const steps = Math.round(MAX_SECONDS / STEP);
   for (let index = 0; index < steps; index += 1) {
-    const events = world.step(STEP, autopilot(world.state, weak), false);
-    if (events & EVENT_OVER) break;
-    if (name === 'cover' && world.state.wave >= 5 && world.state.combo >= 5 && world.state.waveBanner <= 0) break;
-    if (name === 'chaos' && world.state.wave >= 9 && world.state.combo >= 8 && world.state.waveBanner <= 0) break;
+    const events = world.step(STEP, autopilot(world.state, true), false);
+    if (events & EVENT_OVER) {
+      for (let frame = 0; frame < 8; frame += 1) world.step(STEP, 0, true);
+      return { screen: SCREEN_OVER, best: world.state.score };
+    }
   }
-  const over = world.state.lives === 0;
-  if (!over && name === 'cover') {
-    addNearAction(world, world.state, false);
-    addWall(world, [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3], 3);
-    for (let index = 0; index < Math.round(COMPOSE_SECONDS / STEP); index += 1) world.step(STEP, 0, false);
-    settleShot(world);
-    world.state.combo = 5;
-    world.state.comboTimer = COMBO.window;
-    return { screen: SCREEN_PLAY, best: world.state.score };
-  }
-  if (!over && name === 'chaos') {
-    addNearAction(world, world.state, true);
-    addWall(world, [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 4], 3);
-    world.spawnPickup(PICKUP_SHIELD, world.state.player.x + world.state.player.width / 2 - 13, world.state.player.y - 46);
-    for (let index = 0; index < Math.round(COMPOSE_SECONDS / STEP); index += 1) world.step(STEP, 0, false);
-    settleShot(world);
-    world.state.combo = 8;
-    world.state.comboTimer = COMBO.window;
-    return { screen: SCREEN_PLAY, best: world.state.score };
-  }
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  throw new Error('The deterministic game-over run did not end within its time limit.');
 }
