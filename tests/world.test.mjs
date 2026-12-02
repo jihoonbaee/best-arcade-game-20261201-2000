@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRandom } from '../game/src/random.js';
-import { buildWaveQueue, createWorld, ENEMY_BOSS, ENEMY_BOMBER, ENEMY_DART, EVENT_HIT, EVENT_KILL, EVENT_OVER, EVENT_PICKUP } from '../game/src/world.js';
-import { BOSS, COMBO, FIELD, LAYOUT, LIVES, PICKUP, STEP } from '../game/src/config.js';
+import {
+  buildWaveQueue, createWorld, ENEMY_BOSS, ENEMY_BOMBER, ENEMY_DART, ENEMY_DASHER, ENEMY_MINI, ENEMY_SPLITTER,
+  EVENT_HIT, EVENT_KILL, EVENT_OVER, EVENT_PICKUP, PICKUP_MAGNET,
+} from '../game/src/world.js';
+import { BOSS, COMBO, DASHER, FIELD, LAYOUT, LIVES, PICKUP, STEP } from '../game/src/config.js';
 import { autopilot, stageShot } from '../game/src/shots.js';
 
 function activeEnemies(world) {
@@ -192,4 +195,60 @@ test('peak fixtures retain bosses, icon drops, trails and live explosion effects
     assert.deepEqual(s.pickups.filter((p) => p.active).map((p) => p.kind).sort(), [0, 1, 2]);
     for (const pool of [s.bullets, s.enemyShots, s.particles, s.shockwaves, s.floats]) assert.ok(pool.some((item) => item.active));
   }
+});
+
+test('splitter bursts into minis and dashers telegraph before lunging', () => {
+  const world = createWorld(createRandom(12));
+  Object.assign(world.state, { waveBanner: 0, spawnQueue: [] });
+  const splitter = world.spawnEnemy(ENEMY_SPLITTER, 400, 300);
+  shootTarget(world, splitter);
+  const minis = world.state.enemies.filter((e) => e.active && e.kind === ENEMY_MINI);
+  assert.equal(minis.length, 3);
+
+  const dasherWorld = createWorld(createRandom(13));
+  Object.assign(dasherWorld.state, { waveBanner: 0, spawnQueue: [] });
+  const dasher = dasherWorld.spawnEnemy(ENEMY_DASHER, 400, 300);
+  dasher.timer = 0;
+  dasherWorld.step(STEP, 0, false);
+  assert.equal(dasher.mode, 1, 'wind-up mode is visible');
+  dasher.timer = 0;
+  dasherWorld.step(STEP, 0, false);
+  assert.equal(dasher.mode, 2, 'then the dasher commits');
+  assert.ok(dasher.vy >= DASHER.lungeSpeed * 0.99);
+});
+
+test('second boss pattern alternates every ten waves and fires a radial burst', () => {
+  const world = createWorld(createRandom(14));
+  Object.assign(world.state, { wave: 15, waveBanner: 0, spawnQueue: [] });
+  const boss = world.spawnEnemy(ENEMY_BOSS, 498, BOSS.hoverY);
+  assert.equal(boss.pattern, 1);
+  boss.fireTimer = 0;
+  world.step(STEP, 0, false);
+  assert.equal(world.state.enemyShots.filter((shot) => shot.active).length, BOSS.radialShots);
+
+  const early = createWorld(createRandom(15));
+  Object.assign(early.state, { wave: 10, waveBanner: 0, spawnQueue: [] });
+  assert.equal(early.spawnEnemy(ENEMY_BOSS, 498, BOSS.hoverY).pattern, 0);
+});
+
+test('magnet pickup activates and pulls a nearby gem toward the ship', () => {
+  const world = createWorld(createRandom(16));
+  const s = world.state;
+  world.spawnPickup(PICKUP_MAGNET, s.player.x + 10, s.player.y);
+  assert.ok(world.step(STEP, 0, false) & EVENT_PICKUP);
+  assert.equal(s.player.magnet, PICKUP.magnetSeconds);
+  const gem = world.spawnPickup(0, s.player.x + 150, s.player.y - 150);
+  const before = Math.abs(gem.x - (s.player.x + s.player.width / 2));
+  world.step(STEP, 0, false);
+  const after = Math.abs(gem.x - (s.player.x + s.player.width / 2));
+  assert.ok(after < before, 'the gem moves inward');
+});
+
+test('waves 1-3 stay light and the roster ramps after wave 8', () => {
+  const w1 = buildWaveQueue(1, createRandom(1)).length;
+  const w3 = buildWaveQueue(3, createRandom(1)).length;
+  const w8 = buildWaveQueue(8, createRandom(1)).length;
+  const w9 = buildWaveQueue(9, createRandom(1)).length;
+  assert.ok(w1 <= 6 && w3 <= 7 && w3 >= w1);
+  assert.ok(w9 > w8, `${w9} should exceed ${w8}`);
 });
