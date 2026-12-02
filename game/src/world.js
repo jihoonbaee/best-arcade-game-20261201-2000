@@ -5,7 +5,7 @@
 // Every gameplay decision comes from the injected random, so the same seed always plays the same game.
 
 import {
-  BOSS, BULLET, COMBO, ENEMIES, FIELD, FLOAT, LIVES, PICKUP, PLAYER, POOL_SIZE, SPEED_SCALE, WAVE,
+  BOSS, BULLET, COMBO, DASHER, ENEMIES, FIELD, FLOAT, LIVES, PICKUP, PLAYER, POOL_SIZE, SPEED_SCALE, WAVE,
 } from './config.js';
 
 export const ENEMY_DRONE = 0;
@@ -14,10 +14,14 @@ export const ENEMY_TANK = 2;
 export const ENEMY_WEAVER = 3;
 export const ENEMY_BOMBER = 4;
 export const ENEMY_BOSS = 5;
+export const ENEMY_SPLITTER = 6;
+export const ENEMY_DASHER = 7;
+export const ENEMY_MINI = 8;
 
 export const PICKUP_GEM = 0;
 export const PICKUP_SHIELD = 1;
 export const PICKUP_RAPID = 2;
+export const PICKUP_MAGNET = 3;
 
 export const EVENT_KILL = 1;
 export const EVENT_HIT = 2;
@@ -32,12 +36,22 @@ function waveWeights(wave) {
     wave >= 3 ? wave - 1 : 0,
     wave >= 4 ? wave - 2 : 0,
     wave >= 6 ? wave - 5 : 0,
+    0,
+    wave >= 3 ? Math.min(7, wave - 2) : 0,
+    wave >= 5 ? Math.min(8, wave - 4) : 0,
+    0,
   ];
 }
 
-/** The wave's roster, drawn by weight: earlier entries are the gentle kinds, later ones the tanky. */
+/**
+ * The wave's roster, drawn by weight: earlier entries are the gentle kinds, later ones the tanky.
+ * Waves 1-3 stay light; wave 8 is the last comfortable step; after it the roster climbs faster.
+ */
 export function buildWaveQueue(wave, random) {
-  const count = Math.min(WAVE.maxCount, 6 + wave * 3);
+  const count = Math.min(
+    WAVE.maxCount,
+    wave <= 3 ? 4 + wave : wave <= 8 ? 2 * wave + 2 : 18 + (wave - 8) * 3,
+  );
   const weights = waveWeights(wave);
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const queue = [];
@@ -70,11 +84,12 @@ export function createWorld(random) {
     invulnerable: 0,
     shield: 0,
     rapid: 0,
+    magnet: 0,
     fireTimer: 0,
   };
   const enemies = [];
   for (let index = 0; index < POOL_SIZE.enemies; index += 1) {
-    enemies.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, hp: 0, maxHp: 0, w: 0, h: 0, baseX: 0, phase: 0, points: 0, flash: 0, fireTimer: 0 });
+    enemies.push({ active: false, kind: 0, x: 0, y: 0, vx: 0, vy: 0, hp: 0, maxHp: 0, w: 0, h: 0, baseX: 0, phase: 0, points: 0, flash: 0, fireTimer: 0, mode: 0, timer: 0, pattern: 0, summonTimer: 0 });
   }
   const bullets = [];
   for (let index = 0; index < POOL_SIZE.bullets; index += 1) {
@@ -115,6 +130,10 @@ export function createWorld(random) {
     elapsed: 0,
     waveClearDelay: 0,
     shake: 0,
+    hitstop: 0,
+    damageFlash: 0,
+    gridPulse: 0,
+    announcer: { text: '', sub: '', life: 0, maxLife: 1 },
     bossesDefeated: 0,
   };
 
@@ -123,6 +142,7 @@ export function createWorld(random) {
     player.invulnerable = 0;
     player.shield = 0;
     player.rapid = 0;
+    player.magnet = 0;
     player.fireTimer = 0;
     for (const pool of [enemies, bullets, enemyShots, pickups, particles, floats, shockwaves]) for (const item of pool) item.active = false;
     state.score = 0;
@@ -137,6 +157,10 @@ export function createWorld(random) {
     state.elapsed = 0;
     state.waveClearDelay = 0;
     state.shake = 0;
+    state.hitstop = 0;
+    state.damageFlash = 0;
+    state.gridPulse = 0;
+    state.announcer = { text: '', sub: '', life: 0, maxLife: 1 };
     state.bossesDefeated = 0;
     startWave(1);
   }
@@ -166,6 +190,12 @@ export function createWorld(random) {
     enemy.phase = random() * Math.PI * 2;
     enemy.flash = 0;
     enemy.fireTimer = BOSS.fireInterval;
+    enemy.mode = 0;
+    enemy.timer = kind === ENEMY_DASHER ? DASHER.approach + random() * 0.6 : 0;
+    enemy.pattern = kind === ENEMY_BOSS
+      ? Math.floor((state.wave - WAVE.bossEvery) / (WAVE.bossEvery * 2)) % 2
+      : 0;
+    enemy.summonTimer = BOSS.summonInterval;
     return enemy;
   }
 
@@ -239,7 +269,7 @@ export function createWorld(random) {
     if (pickup === null) return;
     const roll = random();
     pickup.active = true;
-    pickup.kind = roll < 0.42 ? PICKUP_GEM : roll < 0.75 ? PICKUP_SHIELD : PICKUP_RAPID;
+    pickup.kind = roll < 0.36 ? PICKUP_GEM : roll < 0.64 ? PICKUP_SHIELD : roll < 0.86 ? PICKUP_RAPID : PICKUP_MAGNET;
     pickup.x = Math.max(0, Math.min(FIELD.width - PICKUP.size, x));
     pickup.y = y;
   }
@@ -268,6 +298,12 @@ export function createWorld(random) {
     state.waveBanner = WAVE.banner;
     state.spawnQueue = buildWaveQueue(wave, random);
     state.spawnTimer = 0;
+    state.gridPulse = 1.4;
+  }
+
+  function announceCombo(milestone) {
+    const sub = milestone >= 20 ? 'UNSTOPPABLE' : milestone >= 10 ? 'ON FIRE' : 'CHAIN MASTER';
+    state.announcer = { text: 'x' + milestone, sub, life: 1.45, maxLife: 1.45 };
   }
 
   function killEnemy(enemy) {
@@ -278,20 +314,34 @@ export function createWorld(random) {
     const spec = ENEMIES[kind];
     const close = y + h >= player.y - COMBO.closeRange;
     const gain = close ? 2 : 1;
+    const before = state.combo;
     state.combo = Math.min(COMBO.max, state.combo + gain);
     state.comboTimer = COMBO.window;
+    for (const milestone of COMBO.milestones) {
+      if (before < milestone && state.combo >= milestone) announceCombo(milestone);
+    }
     const mult = close ? 2 : 1;
     const added = spec.points * state.combo * mult;
     state.score += added;
     popFloat(x + w / 2 - 18, y + 4, '+' + added);
     burst(x + w / 2, y + h / 2, spec.color, kind === ENEMY_BOSS ? 110 : 32, kind === ENEMY_BOSS ? 420 : 280);
     shockwave(x + w / 2, y + h / 2, spec.color, kind === ENEMY_BOSS ? 240 : 72);
-    state.shake = Math.max(state.shake, kind === ENEMY_BOSS ? 16 : kind === ENEMY_BOMBER ? 7 : 3);
+    state.shake = Math.max(state.shake, kind === ENEMY_BOSS ? 16 : kind === ENEMY_BOMBER ? 7 : kind === ENEMY_SPLITTER ? 5 : 3);
+    state.hitstop = Math.max(state.hitstop, kind === ENEMY_BOSS ? 0.14 : kind === ENEMY_SPLITTER ? 0.06 : 0.045);
     if (kind === ENEMY_BOMBER) {
       const left = spawnEnemy(ENEMY_DART, x - 8, y);
       if (left !== null) left.vx = -1 * ENEMIES[ENEMY_DART].vx;
       const right = spawnEnemy(ENEMY_DART, x + w + 8, y);
       if (right !== null) right.vx = ENEMIES[ENEMY_DART].vx;
+    }
+    if (kind === ENEMY_SPLITTER) {
+      for (let shard = 0; shard < 3; shard += 1) {
+        const mini = spawnEnemy(ENEMY_MINI, x + shard * (w / 2), y + h * 0.4);
+        if (mini !== null) {
+          mini.vx = (shard - 1) * 95;
+          mini.vy = ENEMIES[ENEMY_MINI].vy * (0.85 + shard * 0.12);
+        }
+      }
     }
     if (kind === ENEMY_BOSS) {
       state.bossesDefeated += 1;
@@ -304,6 +354,7 @@ export function createWorld(random) {
 
   function hitPlayer(enemy) {
     enemy.active = false;
+    state.damageFlash = Math.max(state.damageFlash, player.shield > 0 ? 0.24 : 0.5);
     state.shake = Math.max(state.shake, player.shield > 0 ? 7 : 13);
     shockwave(player.x + player.width / 2, player.y + player.height / 2, player.shield > 0 ? PALETTE_SHIELD : '#ff617e', 128);
     if (player.shield > 0) {
@@ -330,11 +381,24 @@ export function createWorld(random) {
     } else if (pickup.kind === PICKUP_SHIELD) {
       player.shield = Math.min(PICKUP.maxShield, player.shield + 1);
       burst(pickup.x, pickup.y, '#74c0fc', 10, 170);
-    } else {
+    } else if (pickup.kind === PICKUP_RAPID) {
       player.rapid = PICKUP.rapidSeconds;
       burst(pickup.x, pickup.y, '#b197fc', 10, 170);
+    } else {
+      player.magnet = PICKUP.magnetSeconds;
+      burst(pickup.x, pickup.y, '#7cf5c8', 10, 170);
     }
-    shockwave(pickup.x + PICKUP.size / 2, pickup.y + PICKUP.size / 2, ['#ffd43b', '#74c0fc', '#b197fc'][pickup.kind], 52);
+    shockwave(pickup.x + PICKUP.size / 2, pickup.y + PICKUP.size / 2,
+      ['#ffd43b', '#74c0fc', '#b197fc', '#7cf5c8'][pickup.kind], 52);
+  }
+
+  function stepShockwaves(dt) {
+    for (const ring of shockwaves) {
+      if (!ring.active) continue;
+      ring.life = Math.max(0, ring.life - dt);
+      ring.radius = 6 + (ring.maxRadius - 6) * (1 - ring.life / ring.maxLife);
+      ring.active = ring.life > 0;
+    }
   }
 
   /**
@@ -346,10 +410,23 @@ export function createWorld(random) {
     let events = 0;
     state.elapsed += dt;
     state.shake = Math.max(0, state.shake - dt * 24);
+    if (state.gridPulse > 0) state.gridPulse = Math.max(0, state.gridPulse - dt);
+    if (state.damageFlash > 0) state.damageFlash = Math.max(0, state.damageFlash - dt * 2.1);
+    if (state.announcer.life > 0) state.announcer.life = Math.max(0, state.announcer.life - dt);
+    if (state.hitstop > 0) {
+      // A short freeze on impacts: effects crawl, the world waits, then the action resumes.
+      state.hitstop = Math.max(0, state.hitstop - dt);
+      stepParticles(dt * 0.34);
+      stepFloats(dt * 0.34);
+      stepShockwaves(dt * 0.5);
+      for (const enemy of enemies) if (enemy.active && enemy.flash > 0) enemy.flash = Math.max(0, enemy.flash - dt);
+      return 0;
+    }
 
     player.x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * dt));
     if (player.invulnerable > 0) player.invulnerable = Math.max(0, player.invulnerable - dt);
     if (player.rapid > 0) player.rapid = Math.max(0, player.rapid - dt);
+    if (player.magnet > 0) player.magnet = Math.max(0, player.magnet - dt);
 
     if (state.comboTimer > 0) {
       state.comboTimer -= dt;
@@ -378,12 +455,7 @@ export function createWorld(random) {
     if (stepPickups(dt)) events |= EVENT_PICKUP;
     stepParticles(dt);
     stepFloats(dt);
-    for (const ring of shockwaves) {
-      if (!ring.active) continue;
-      ring.life = Math.max(0, ring.life - dt);
-      ring.radius = 6 + (ring.maxRadius - 6) * (1 - ring.life / ring.maxLife);
-      ring.active = ring.life > 0;
-    }
+    stepShockwaves(dt);
 
     for (let index = 0; index < enemies.length; index += 1) {
       const enemy = enemies[index];
@@ -452,6 +524,10 @@ export function createWorld(random) {
           bullet.active = false;
           enemy.hp -= 1;
           enemy.flash = 0.09;
+          if (enemy.kind === ENEMY_BOSS) {
+            state.shake = Math.max(state.shake, 4.5);
+            state.hitstop = Math.max(state.hitstop, 0.028);
+          }
           if (enemy.hp <= 0) {
             killEnemy(enemy);
             events |= EVENT_KILL;
@@ -473,18 +549,79 @@ export function createWorld(random) {
         enemy.y = Math.min(BOSS.hoverY, enemy.y + enemy.vy * dt);
         enemy.fireTimer -= dt;
         if (enemy.y >= BOSS.hoverY && enemy.fireTimer <= 0) {
-          enemy.fireTimer = Math.max(0.55, BOSS.fireInterval - state.wave * 0.015);
-          const aim = Math.atan2(player.y - enemy.y - enemy.h, player.x + player.width / 2 - enemy.x - enemy.w / 2);
-          for (let ray = -2; ray <= 2; ray += 1) {
-            const shot = enemyShots.find((item) => !item.active);
-            if (!shot) break;
-            Object.assign(shot, { active: true, x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h,
-              vx: Math.cos(aim + ray * 0.21) * BOSS.shotSpeed, vy: Math.sin(aim + ray * 0.21) * BOSS.shotSpeed });
+          if (enemy.pattern === 0) {
+            enemy.fireTimer = Math.max(0.55, BOSS.fireInterval - state.wave * 0.015);
+            const aim = Math.atan2(player.y - enemy.y - enemy.h, player.x + player.width / 2 - enemy.x - enemy.w / 2);
+            for (let ray = -2; ray <= 2; ray += 1) {
+              const shot = enemyShots.find((item) => !item.active);
+              if (!shot) break;
+              Object.assign(shot, { active: true, x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h,
+                vx: Math.cos(aim + ray * 0.21) * BOSS.shotSpeed, vy: Math.sin(aim + ray * 0.21) * BOSS.shotSpeed });
+            }
+          } else {
+            enemy.fireTimer = Math.max(0.85, BOSS.fireInterval * 1.55 - state.wave * 0.01);
+            const base = enemy.phase * 0.65;
+            for (let ray = 0; ray < BOSS.radialShots; ray += 1) {
+              const shot = enemyShots.find((item) => !item.active);
+              if (!shot) break;
+              const angle = base + ray * Math.PI * 2 / BOSS.radialShots;
+              Object.assign(shot, { active: true, x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h * 0.7,
+                vx: Math.cos(angle) * BOSS.radialSpeed, vy: Math.sin(angle) * BOSS.radialSpeed });
+            }
+          }
+        }
+        if (enemy.pattern === 1 && enemy.y >= BOSS.hoverY) {
+          enemy.summonTimer -= dt;
+          if (enemy.summonTimer <= 0) {
+            enemy.summonTimer = Math.max(2.4, BOSS.summonInterval - state.wave * 0.012);
+            for (const side of [-1, 0, 1]) {
+              const mini = spawnEnemy(ENEMY_MINI, enemy.x + enemy.w / 2 + side * 86, enemy.y + enemy.h * 0.55);
+              if (mini !== null) {
+                mini.vx = side * 70;
+                mini.vy = ENEMIES[ENEMY_MINI].vy;
+              }
+            }
+            shockwave(enemy.x + enemy.w / 2, enemy.y + enemy.h * 0.6, '#a78bfa', 120);
           }
         }
       } else if (enemy.kind === ENEMY_WEAVER) {
         enemy.phase += dt * 3.2;
         enemy.x = enemy.baseX + Math.sin(enemy.phase) * ENEMIES[ENEMY_WEAVER].amp;
+        enemy.y += enemy.vy * dt;
+      } else if (enemy.kind === ENEMY_SPLITTER) {
+        enemy.phase += dt * 2.4;
+        enemy.x = enemy.baseX + Math.sin(enemy.phase) * 28;
+        enemy.y += enemy.vy * dt;
+      } else if (enemy.kind === ENEMY_DASHER) {
+        enemy.timer -= dt;
+        if (enemy.mode === 0) {
+          enemy.y += enemy.vy * dt;
+          if (enemy.timer <= 0 && enemy.y < player.y - 150) {
+            enemy.mode = 1;
+            enemy.timer = DASHER.telegraph;
+          } else if (enemy.y >= player.y - 150) {
+            enemy.timer = Math.max(enemy.timer, 0.25);
+          }
+        } else if (enemy.mode === 1) {
+          if (enemy.timer <= 0) {
+            enemy.mode = 2;
+            enemy.timer = DASHER.lungeTime;
+            const deltaX = player.x + player.width / 2 - (enemy.x + enemy.w / 2);
+            enemy.vx = Math.max(-DASHER.lungeSpeed, Math.min(DASHER.lungeSpeed, deltaX / DASHER.lungeTime));
+            enemy.vy = DASHER.lungeSpeed;
+            state.shake = Math.max(state.shake, 2.5);
+          }
+        } else if (enemy.mode === 2) {
+          enemy.x += enemy.vx * dt;
+          enemy.y += enemy.vy * dt;
+          if (enemy.timer <= 0) {
+            enemy.mode = 3;
+            enemy.vy = ENEMIES[ENEMY_DASHER].vy * 0.7;
+          }
+        } else {
+          enemy.x += enemy.vx * dt * 0.25;
+          enemy.y += enemy.vy * dt;
+        }
       } else {
         enemy.x += enemy.vx * dt;
         if (enemy.x < 0) {
@@ -494,8 +631,8 @@ export function createWorld(random) {
           enemy.x = FIELD.width - enemy.w;
           enemy.vx = -Math.abs(enemy.vx);
         }
+        enemy.y += enemy.vy * dt;
       }
-      if (enemy.kind !== ENEMY_BOSS) enemy.y += enemy.vy * dt;
       if (enemy.flash > 0) enemy.flash = Math.max(0, enemy.flash - dt);
     }
   }
@@ -521,7 +658,20 @@ export function createWorld(random) {
     for (let index = 0; index < pickups.length; index += 1) {
       const pickup = pickups[index];
       if (!pickup.active) continue;
-      pickup.y += PICKUP.speed * dt;
+      let pulled = false;
+      if (player.magnet > 0) {
+        const px = player.x + player.width / 2;
+        const py = player.y + player.height / 2;
+        const dx = px - (pickup.x + PICKUP.size / 2);
+        const dy = py - (pickup.y + PICKUP.size / 2);
+        const distance = Math.hypot(dx, dy);
+        if (distance > 2 && distance < PICKUP.magnetRadius) {
+          pickup.x += dx / distance * PICKUP.magnetSpeed * dt;
+          pickup.y += dy / distance * PICKUP.magnetSpeed * dt;
+          pulled = true;
+        }
+      }
+      if (!pulled) pickup.y += PICKUP.speed * dt;
       if (pickup.y > FIELD.height + 40) {
         pickup.active = false;
         continue;

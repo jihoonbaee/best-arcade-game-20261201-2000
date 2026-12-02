@@ -1,7 +1,9 @@
 // Deterministic screenshot fixtures use the actual spawners, collisions and fixed-step effects.
 // Cover/chaos compose a peak fight; game over is reached by playing a real losing run.
-import { COMBO, ENEMIES, FIELD, PICKUP, PLAYER, STEP } from './config.js';
-import { ENEMY_BOSS, ENEMY_WEAVER, EVENT_OVER } from './world.js';
+import { COMBO, DASHER, ENEMIES, FIELD, PICKUP, PLAYER, STEP } from './config.js';
+import {
+  ENEMY_BOSS, ENEMY_DASHER, ENEMY_MINI, ENEMY_SPLITTER, ENEMY_WEAVER, EVENT_OVER,
+} from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const SAMPLE = 1 / 30;
@@ -144,16 +146,174 @@ function composeFight(world, chaos) {
   return { screen: SCREEN_PLAY, best: s.score };
 }
 
+
+function strike(world, enemy, frames = 6) {
+  const bullet = world.state.bullets.find((item) => !item.active);
+  if (!bullet) return;
+  Object.assign(bullet, { active: true, x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h / 2 + 12, age: 0.12 });
+  enemy.hp = 1;
+  for (let frame = 0; frame < frames; frame += 1) world.step(STEP, 0, false);
+}
+
+function seedBullets(world, count) {
+  const s = world.state;
+  const bullets = s.bullets.filter((item) => !item.active).slice(0, count);
+  const center = s.player.x + s.player.width / 2;
+  for (let index = 0; index < bullets.length; index += 1) {
+    Object.assign(bullets[index], {
+      active: true,
+      x: center - 3 + ((index % 3) - 1) * 24,
+      y: s.player.y - 24 - index * 34,
+      age: 0.05 + (index % 4) * 0.04,
+    });
+  }
+}
+
+function seedShots(world, count, speed) {
+  const shots = world.state.enemyShots.filter((item) => !item.active).slice(0, count);
+  for (let index = 0; index < shots.length; index += 1) {
+    const angle = Math.PI * (0.18 + index * 0.64 / Math.max(1, shots.length - 1));
+    Object.assign(shots[index], {
+      active: true,
+      x: 300 + index * 46,
+      y: 210 + (index % 3) * 24,
+      vx: Math.cos(angle) * speed * 0.5,
+      vy: Math.abs(Math.sin(angle)) * speed,
+    });
+  }
+}
+
+function composeAction(world) {
+  world.reset();
+  const s = world.state;
+  s.wave = 6;
+  s.elapsed = 36.4;
+  s.score = 21460;
+  s.kills = 112;
+  s.bossesDefeated = 1;
+  s.spawnQueue = [];
+  s.waveBanner = 0.9;
+  s.player.x = 566;
+  s.player.shield = 1;
+  s.player.rapid = 4.6;
+  s.player.magnet = 6.4;
+  const formation = [
+    [6, 122, 232], [6, 1052, 296], [7, 342, 246], [7, 884, 318],
+    [0, 214, 382], [1, 470, 328], [2, 764, 352], [3, 1000, 414],
+    [4, 590, 286], [0, 152, 472], [4, 1118, 492], [3, 318, 518],
+  ];
+  for (const [kind, x, y] of formation) {
+    const enemy = world.spawnEnemy(kind, x, y);
+    if (enemy && kind === ENEMY_DASHER) {
+      if (x < FIELD.width / 2) {
+        enemy.mode = 1;
+        enemy.timer = 0.85;
+      } else {
+        enemy.mode = 2;
+        enemy.timer = 0.55;
+        enemy.vx = -210;
+        enemy.vy = DASHER.lungeSpeed;
+      }
+    }
+  }
+  const burst = world.spawnEnemy(ENEMY_SPLITTER, s.player.x + 118, 510);
+  if (burst) strike(world, burst, 7);
+  world.spawnPickup(3, 438, 494);
+  world.spawnPickup(0, 742, 468);
+  seedShots(world, 5, 180);
+  seedBullets(world, 7);
+  s.combo = 7;
+  s.comboTimer = COMBO.window * 0.82;
+  s.waveBanner = 0.9;
+  s.announcer = { text: '', sub: '', life: 0, maxLife: 1 };
+  return { screen: SCREEN_PLAY, best: s.score };
+}
+
+function composeBoss(world) {
+  world.reset();
+  const s = world.state;
+  s.wave = 15;
+  s.elapsed = 143.7;
+  s.score = 78640;
+  s.kills = 401;
+  s.bossesDefeated = 2;
+  s.spawnQueue = [];
+  s.waveBanner = 0;
+  s.player.x = 606;
+  s.player.shield = 1;
+  s.player.rapid = 5.9;
+  s.player.magnet = 5.2;
+  const boss = world.spawnEnemy(ENEMY_BOSS, 498, 190);
+  if (boss) {
+    boss.pattern = 1;
+    boss.hp = Math.round(boss.maxHp * 0.42);
+    boss.fireTimer = 0;
+    boss.summonTimer = 99;
+  }
+  for (let frame = 0; frame < 3; frame += 1) world.step(STEP, 0, false);
+  for (const [kind, x, y] of [[ENEMY_MINI, 282, 276], [ENEMY_MINI, 1020, 306], [ENEMY_SPLITTER, 140, 360],
+    [ENEMY_DASHER, 1104, 390], [0, 346, 430], [2, 858, 444], [1, 472, 340], [3, 730, 388]]) {
+    const enemy = world.spawnEnemy(kind, x, y);
+    if (enemy && kind === ENEMY_DASHER) { enemy.mode = 1; enemy.timer = 0.7; }
+  }
+  const target = world.spawnEnemy(4, 812, 522);
+  if (target) strike(world, target, 5);
+  world.spawnPickup(2, 512, 500);
+  world.spawnPickup(3, 772, 540);
+  seedBullets(world, 6);
+  s.combo = 11;
+  s.comboTimer = COMBO.window * 0.75;
+  s.announcer = { text: '', sub: '', life: 0, maxLife: 1 };
+  return { screen: SCREEN_PLAY, best: s.score };
+}
+
+function composeCombo(world) {
+  world.reset();
+  const s = world.state;
+  s.wave = 8;
+  s.elapsed = 78.3;
+  s.score = 43820;
+  s.kills = 274;
+  s.bossesDefeated = 1;
+  s.spawnQueue = [];
+  s.waveBanner = 0;
+  s.player.x = 588;
+  s.player.shield = 1;
+  s.player.rapid = 3.8;
+  s.player.magnet = 4.4;
+  for (const [kind, x, y] of [[6, 118, 246], [6, 1048, 294], [7, 326, 250], [7, 902, 322],
+    [0, 200, 388], [1, 448, 336], [2, 782, 366], [3, 1010, 428], [4, 572, 300], [0, 148, 492]]) {
+    const enemy = world.spawnEnemy(kind, x, y);
+    if (enemy && kind === ENEMY_DASHER && x > FIELD.width / 2) { enemy.mode = 1; enemy.timer = 0.75; }
+  }
+  const blastA = world.spawnEnemy(ENEMY_SPLITTER, s.player.x - 118, 500);
+  if (blastA) strike(world, blastA, 7);
+  const blastB = world.spawnEnemy(4, s.player.x + 152, 470);
+  if (blastB) strike(world, blastB, 4);
+  world.spawnPickup(0, 420, 452);
+  world.spawnPickup(3, 792, 430);
+  seedShots(world, 4, 170);
+  seedBullets(world, 8);
+  s.combo = 10;
+  s.comboTimer = COMBO.window * 0.9;
+  s.waveBanner = 0;
+  s.announcer = { text: 'x10', sub: 'ON FIRE', life: 1.18, maxLife: 1.45 };
+  return { screen: SCREEN_PLAY, best: s.score };
+}
+
 /**
  * Set `world` to the named scene (cover, gameover, title or chaos; any other name is title) and
  * return the screen to draw over it and the best score to show.
  */
 export function stageShot(name, world) {
   if (name === 'cover' || name === 'chaos') return composeFight(world, name === 'chaos');
+  if (name === 'action') return composeAction(world);
+  if (name === 'boss') return composeBoss(world);
+  if (name === 'combo') return composeCombo(world);
   if (name !== 'cover' && name !== 'gameover' && name !== 'chaos') {
     for (let index = 0; index < 4.5 / STEP; index += 1) world.step(STEP, 0, true);
     for (const [kind, x, y] of [[2, 62, 270], [1, 1148, 214], [3, 80, 529], [4, 1154, 515]]) world.spawnEnemy(kind, x, y);
-    return { screen: SCREEN_TITLE, best: 0 };
+    return { screen: SCREEN_TITLE, best: 52840 };
   }
   const steps = Math.round(MAX_SECONDS / STEP);
   for (let index = 0; index < steps; index += 1) {
