@@ -2,6 +2,112 @@
 
 Entry: **NEON SWARM** — make.fun bounty `best-arcade-game-20261201-2000`.
 
+## V3 final polish — COMPLETE, 2 December 2026
+
+Round 3 is the final allowed entry. The work was done in one continuous session starting at
+15:21 WIB; checkpoints are in `PROGRESS-V3.md` and the completion record in `DONE-V3.md`.
+All requested upgrades were implemented without changing the established clean-arena layout.
+
+### Game feel (priority 1)
+
+- **Hitstop:** short world freezes on kills (0.045 s), splitter deaths (0.06 s), boss deaths
+  (0.14 s) and boss hits (0.028 s). Particles and rings crawl during the freeze, then resume.
+- **Screen shake:** kills, splitter/bomber deaths, dasher lunges, boss hits and player damage
+  each add a clamped camera impulse. Only the clipped combat view translates; HUD, banner and
+  boss bar stay fixed.
+- **Damage flash vignette:** a red radial edge glow plus border flash fades after each hit,
+  stronger for hull damage than for a shield absorb.
+
+### New enemies (priority 2)
+
+| Enemy | Silhouette | Behavior |
+| --- | --- | --- |
+| **Splitter** | violet hexagon with three orbiting shards and a bright core | drifts and wobbles, then bursts into **three minis** with fanned velocities when destroyed |
+| **Dasher** | orange kite/spear with a bright spine | approaches slowly, stops with a pulsing warning ring, then lunges at the ship's column at 540 px/s |
+| **Mini** | small pink diamond shard | fast fragment spawned by splitters and Sentinel Prime summons |
+
+Spawn weights introduce splitters from wave 3 and dashers from wave 5; minis only come from
+fragments/summons. All are deterministic from the injected seed.
+
+### Boss variety (priority 3)
+
+Sentinel patterns alternate in ten-wave blocks:
+
+- **Sentinel** (waves 5–10, 25–30, …): hovers, sweeps laterally, fires aimed five-shot fans.
+- **Sentinel Prime** (waves 15–20, 35–40, …): violet/teal silhouette with orbiting rings,
+  fires 14-shot radial bursts and periodically summons three minis.
+
+Wave 5/10 behavior is unchanged, so the existing five-shot volley regression test still passes.
+
+### Combo feedback (priority 4)
+
+Combo cap raised from x8 to **x20**. Crossing **x5 / x10 / x20** shows a large centre-arena
+callout (`CHAIN MASTER`, `ON FIRE`, `UNSTOPPABLE`). Floating `+score` text remains on every kill
+and gem pickup. The HUD shows the next milestone instead of a fixed x8 label.
+
+### Backdrop and wave start (priority 5)
+
+- Three deterministic **parallax star layers** drift at 7/16/29 px/s with per-star twinkle,
+  still clipped to the arena and leaving the nebula at the outer 144 px only.
+- Each wave start triggers a **subtle grid pulse** that fades over 1.4 s; the quiet grid remains.
+
+### Title screen (priority 6)
+
+- Animated cyan/magenta logo halo and a pulsing underline behind NEON SWARM.
+- Four-item pickup legend including the new magnet icon.
+- Explicit controls diagram: `A`/`D` move, `SPACE` fire/start, `P` pause.
+- `HIGH SCORE` plaque. In play, the best score is still read from and saved to
+  `localStorage['neon-swarm.best']`; the title capture stages a representative saved value.
+
+### New power-up (priority 7)
+
+**Magnet** (horseshoe icon, mint): for 7 seconds, pickups within 300 px are pulled toward the
+ship at 430 px/s. It appears in the title legend, footer indicator and ordinary drop table.
+Boss drops remain the classic gem + shield + rapid set (existing regression preserved).
+
+### Difficulty curve (priority 8)
+
+- Waves 1–3: 5 / 6 / 7 enemies (previously 9 / 12 / 15).
+- Waves 4–8: 10 / 12 / 14 / 16 / 18 enemies.
+- Wave 9 onward: 18 + (wave − 8) × 3, capped at 42, so the ramp is clearly steeper after wave 8.
+- Splitter/dasher weights also arrive with the later roster; boss waves still add exactly one boss.
+
+### Screenshots — four refreshed native JPEGs
+
+All four are native Chromium 1280×720 captures from the existing deterministic `?shot=` pipeline,
+regenerated with `node tools/screenshot.mjs`. Each is a JPEG under 256 KiB; the old PNGs were
+removed so `screenshots/` contains exactly the reviewed four.
+
+| File | Bytes | Scene |
+| --- | ---: | --- |
+| `screenshots/1-action.jpg` | 119,802 | Wave 6 mid-wave action: splitters, a telegraphed dasher, minis, magnet/gem drops, hostile shots, kill effects, combo x7. |
+| `screenshots/2-boss.jpg` | 126,244 | Wave 15 Sentinel Prime at 37/88 HP, 14 radial shots, summoned minis, splitter/dasher mix, two pickups, combo x11. |
+| `screenshots/3-title.jpg` | 85,433 | Polished title: animated logo glow, upcoming milestone copy, four pickup icons, controls diagram, staged high score, backdrop ships. |
+| `screenshots/4-combo.jpg` | 121,438 | Wave 8 combo moment: large **x10 / ON FIRE** callout, combo x10 HUD, floating scores, splitter burst, particles and shockwaves. |
+
+### Verification
+
+- **Syntax:** `node --run check` passes for all game modules, the test file, capture tool,
+  `serve.ts` and `main.ts`.
+- **World tests:** `node --test` passes **16/16**. The original 12 regressions still pass; four
+  new tests cover splitter fragments, dasher telegraph/lunge, boss pattern B radial fire, magnet
+  attraction and the difficulty curve.
+- **Determinism:** identical seeded worlds remain deep-equal; the 300 s autopilot invariant run
+  and losing-run game-over test still pass with hitstop enabled.
+- **Dossier:** `MAKEFUN_OUTPUT_DIR=out node main.ts` exits **0**, writing `dossier.json` with
+  **4 screenshots and zero refusals**.
+- **Screenshots:** all four decode as 1280×720 JPEG and are below the 262,144-byte cap.
+
+### Reproduce
+
+```sh
+node serve.ts                       # game at http://localhost:8080
+node --run check                    # syntax for source, tests and capture tool
+node --test                         # 16 world/regression tests
+node tools/screenshot.mjs            # four native 1280x720 JPEG captures
+MAKEFUN_OUTPUT_DIR=out node main.ts  # build the dossier under the scorer's caps
+```
+
 ## V2 visual upgrade — COMPLETE, 2 December 2026
 
 Round 2 cutoff: **2 December 2026, 15:00 WIB**. Relaunch, implementation, all four screenshot
