@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRandom } from '../game/src/random.js';
-import { createWorld, EVENT_OVER } from '../game/src/world.js';
-import { COMBO, FIELD, LIVES, STEP } from '../game/src/config.js';
-import { autopilot } from '../game/src/shots.js';
+import { buildWaveQueue, createWorld, ENEMY_BOSS, ENEMY_BOMBER, ENEMY_DART, EVENT_HIT, EVENT_KILL, EVENT_OVER, EVENT_PICKUP } from '../game/src/world.js';
+import { BOSS, COMBO, FIELD, LAYOUT, LIVES, PICKUP, STEP } from '../game/src/config.js';
+import { autopilot, stageShot } from '../game/src/shots.js';
 
 function activeEnemies(world) {
   let count = 0;
@@ -18,9 +18,7 @@ test('same seed plays the same game', () => {
     a.step(STEP, 0, false);
     b.step(STEP, 0, false);
   }
-  assert.equal(a.state.score, b.state.score);
-  assert.equal(a.state.wave, b.state.wave);
-  assert.deepEqual(a.state.player.x, b.state.player.x);
+  assert.deepEqual(a.state, b.state);
 });
 
 test('world invariants hold under autopilot', () => {
@@ -63,4 +61,135 @@ test('title backdrop (harmless) never hurts the player', () => {
   assert.equal(world.state.lives, LIVES);
   assert.equal(world.state.score, 0);
   assert.ok(activeEnemies(world) >= 0);
+});
+
+test('exactly one boss is scheduled every fifth wave and is the first arrival', () => {
+  const random = createRandom(91);
+  for (let wave = 1; wave <= 30; wave += 1) {
+    const queue = buildWaveQueue(wave, random);
+    assert.equal(queue.filter((kind) => kind === ENEMY_BOSS).length, wave % 5 === 0 ? 1 : 0);
+    if (wave % 5 === 0) assert.equal(queue[0], ENEMY_BOSS);
+  }
+  const world = createWorld(createRandom(11));
+  Object.assign(world.state, { wave: 5, waveBanner: 0, spawnQueue: buildWaveQueue(5, createRandom(5)) });
+  world.step(STEP, 0, false);
+  assert.equal(world.state.enemies.find((e) => e.active).kind, ENEMY_BOSS);
+});
+
+test('boss hovers in the arena, fires a five-shot volley, and scales health', () => {
+  const world = createWorld(createRandom(2));
+  Object.assign(world.state, { wave: 10, waveBanner: 0, spawnQueue: [] });
+  const boss = world.spawnEnemy(ENEMY_BOSS, 498, BOSS.hoverY - 1);
+  boss.fireTimer = 0;
+  world.step(STEP, 0, false);
+  assert.equal(boss.y, BOSS.hoverY);
+  assert.equal(boss.maxHp, 76);
+  assert.equal(world.state.enemyShots.filter((s) => s.active).length, 5);
+  for (let i = 0; i < 180; i += 1) world.step(STEP, 0, false);
+  assert.equal(boss.y, BOSS.hoverY);
+  assert.ok(boss.x >= 0 && boss.x + boss.w <= FIELD.width);
+});
+
+function shootTarget(world, enemy) {
+  world.state.player.fireTimer = 10;
+  const bullet = world.state.bullets.find((b) => !b.active);
+  Object.assign(bullet, { active: true, x: enemy.x + enemy.w / 2, y: enemy.y + enemy.h / 2 + 15, age: 0 });
+  enemy.hp = 1;
+  return world.step(STEP, 0, false);
+}
+
+test('a boss kill scores, clears its projectiles, drops all icons and triggers effects', () => {
+  const world = createWorld(createRandom(5));
+  Object.assign(world.state, { wave: 5, waveBanner: 0, spawnQueue: [] });
+  const boss = world.spawnEnemy(ENEMY_BOSS, 498, BOSS.hoverY);
+  Object.assign(world.state.enemyShots[0], { active: true, x: 100, y: 300, vx: 0, vy: 190 });
+  const events = shootTarget(world, boss);
+  assert.ok(events & EVENT_KILL);
+  assert.equal(boss.active, false);
+  assert.equal(world.state.bossesDefeated, 1);
+  assert.ok(world.state.score >= 2400);
+  assert.deepEqual(world.state.pickups.filter((p) => p.active).map((p) => p.kind).sort(), [0, 1, 2]);
+  assert.equal(world.state.enemyShots.filter((s) => s.active).length, 0);
+  assert.ok(world.state.particles.filter((p) => p.active).length >= 100);
+  assert.ok(world.state.shockwaves.some((r) => r.active && r.radius > 6));
+  assert.ok(world.state.shake > 0);
+  const radius = world.state.shockwaves.find((r) => r.active).radius;
+  for (let i = 0; i < 10; i += 1) world.step(STEP, 0, false);
+  assert.ok(world.state.shockwaves.find((r) => r.active).radius > radius);
+  for (let i = 0; i < 100; i += 1) world.step(STEP, 0, false);
+  assert.equal(world.state.shake, 0);
+  assert.ok(world.state.shockwaves.every((r) => !r.active));
+});
+
+test('bomber fragments keep the original position when its pool slot is reused', () => {
+  const world = createWorld(createRandom(6));
+  Object.assign(world.state, { waveBanner: 0, spawnQueue: [] });
+  const bomber = world.spawnEnemy(ENEMY_BOMBER, 400, 300);
+  shootTarget(world, bomber);
+  const darts = world.state.enemies.filter((e) => e.active && e.kind === ENEMY_DART);
+  assert.equal(darts.length, 2);
+  assert.ok(darts.some((d) => d.x < 400));
+  assert.ok(darts.some((d) => d.x > 440));
+});
+
+test('all three pickup kinds apply their advertised effects', () => {
+  for (let kind = 0; kind < 3; kind += 1) {
+    const world = createWorld(createRandom(3));
+    const p = world.state.player;
+    world.spawnPickup(kind, p.x + 10, p.y);
+    assert.ok(world.step(STEP, 0, false) & EVENT_PICKUP);
+    if (kind === 0) assert.equal(world.state.score, PICKUP.gemPoints);
+    if (kind === 1) assert.equal(p.shield, 1);
+    if (kind === 2) assert.equal(p.rapid, PICKUP.rapidSeconds);
+  }
+});
+
+test('boss projectiles consume shields, respect invulnerability, and end a run once', () => {
+  const world = createWorld(createRandom(8));
+  const s = world.state;
+  s.spawnQueue = [];
+  s.player.shield = 1;
+  const fireAtPlayer = () => {
+    const shot = s.enemyShots.find((item) => !item.active);
+    Object.assign(shot, { active: true, x: s.player.x + 20, y: s.player.y + 15, vx: 0, vy: 0 });
+    return world.step(STEP, 0, false);
+  };
+  assert.ok(fireAtPlayer() & EVENT_HIT);
+  assert.equal(s.player.shield, 0);
+  assert.equal(s.lives, LIVES);
+  assert.equal(fireAtPlayer() & EVENT_HIT, 0);
+  s.player.invulnerable = 0;
+  s.lives = 1;
+  const events = fireAtPlayer();
+  assert.ok(events & EVENT_HIT);
+  assert.ok(events & EVENT_OVER);
+  assert.equal(s.lives, 0);
+  assert.equal(world.step(STEP, 0, false), 0);
+  assert.equal(s.lives, 0);
+  world.reset();
+  assert.equal(s.lives, LIVES);
+  assert.equal(s.shake, 0);
+  assert.ok(s.enemyShots.every((shot) => !shot.active));
+  assert.ok(s.shockwaves.every((ring) => !ring.active));
+});
+
+test('combo, announcement, boss health and arena use disjoint zones', () => {
+  const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  const zones = [LAYOUT.combo, LAYOUT.banner, LAYOUT.boss, LAYOUT.arena, LAYOUT.footer];
+  for (let i = 0; i < zones.length; i += 1) for (let j = i + 1; j < zones.length; j += 1) assert.equal(intersects(zones[i], zones[j]), false);
+});
+
+test('peak fixtures retain bosses, icon drops, trails and live explosion effects', () => {
+  for (const [shot, seed, wave, combo] of [['cover', 7, 5, 5], ['chaos', 18, 10, 8]]) {
+    const world = createWorld(createRandom(seed));
+    const scene = stageShot(shot, world);
+    const s = world.state;
+    assert.equal(scene.screen, 'play');
+    assert.equal(s.wave, wave);
+    assert.equal(s.combo, combo);
+    assert.ok(s.waveBanner > 0, 'banner and combo are present together');
+    assert.equal(s.enemies.filter((e) => e.active && e.kind === ENEMY_BOSS).length, 1);
+    assert.deepEqual(s.pickups.filter((p) => p.active).map((p) => p.kind).sort(), [0, 1, 2]);
+    for (const pool of [s.bullets, s.enemyShots, s.particles, s.shockwaves, s.floats]) assert.ok(pool.some((item) => item.active));
+  }
 });
