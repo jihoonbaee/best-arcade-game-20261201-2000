@@ -1,0 +1,75 @@
+// Every tuning number and colour in one place. The playfield is a fixed 1280x720 logical area;
+// the renderer scales it to the window, so no rule below depends on the screen size.
+
+export const FIELD = { width: 1280, height: 720 };
+
+/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+export const STEP = 1 / 60;
+
+export const PLAYER = {
+  width: 46,
+  height: 34,
+  speed: 440,
+  y: 634,
+  invulnerable: 1.8,
+  shieldInvulnerable: 0.7,
+  fireInterval: 0.15,
+  rapidInterval: 0.075,
+};
+
+export const LIVES = 3;
+
+export const BULLET = { width: 6, height: 18, speed: 920 };
+
+/** The combo ladder: a kill at xN moves it to x(N+1); a close-range kill counts double. */
+export const COMBO = { max: 8, window: 2.6, closeRange: 175 };
+
+export const PICKUP = {
+  gemPoints: 150,
+  rapidSeconds: 6,
+  maxShield: 1,
+  dropChance: 0.16,
+  size: 26,
+  speed: 120,
+};
+
+export const WAVE = { banner: 1.7, clearDelay: 0.9, maxCount: 42 };
+
+/** Floating "+score" text that rises off a kill and fades, for the action's score feedback. */
+export const FLOAT = { life: 0.85, rise: 62 };
+
+/** Enemy kinds, fixed indices: drone, dart, tank, weaver, bomber. */
+export const ENEMIES = [
+  { name: 'drone', w: 34, h: 26, hp: 1, points: 10, vy: 100, color: '#ff5252' },
+  { name: 'dart', w: 26, h: 30, hp: 1, points: 15, vy: 210, vx: 130, color: '#ff7bd5' },
+  { name: 'tank', w: 64, h: 46, hp: 5, points: 40, vy: 55, color: '#4dabf7' },
+  { name: 'weaver', w: 38, h: 34, hp: 2, points: 25, vy: 95, amp: 95, color: '#63e06e' },
+  { name: 'bomber', w: 40, h: 34, hp: 2, points: 30, vy: 68, color: '#ffd43b' },
+];
+
+/** How enemy fall speeds grow with the wave; the last wave is not a ceiling, just gentler. */
+export const SPEED_SCALE = { perWave: 0.03, max: 1.35 };
+
+export const POOL_SIZE = { enemies: 48, bullets: 48, pickups: 16, particles: 256, floats: 24 };
+
+export const PALETTE = {
+  backdrop: '#070a12',
+  deep: '#0a0f1e',
+  grid: '#141d33',
+  player: '#5ef2ff',
+  playerCore: '#f2fbff',
+  bullet: '#ffe066',
+  lives: '#5ef2ff',
+  gem: '#ffd43b',
+  shield: '#74c0fc',
+  rapid: '#b197fc',
+  text: '#f1f3f5',
+  muted: '#8d99ae',
+  panel: '#10152a',
+  banner: '#ff4d6d',
+};
+
+export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** Where the best score is kept between visits (this browser only). */
+export const BEST_KEY = 'neon-swarm.best';
