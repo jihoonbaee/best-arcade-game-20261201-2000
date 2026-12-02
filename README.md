@@ -3,9 +3,9 @@
 A neon arcade shooter in a plain canvas: steer the ship, chain kills into a x8 combo, and survive
 the swarm one wave at a time.
 
-![Competition](https://make.fun/badge/best-arcade-game-20261201-2000.svg)
-![Rank](https://make.fun/badge/best-arcade-game-20261201-2000/jihoonbaee/best-arcade-game-20261201-2000/rank.svg)
-![Reward](https://make.fun/badge/best-arcade-game-20261201-2000/jihoonbaee/best-arcade-game-20261201-2000/reward.svg)
+[![make.fun](https://make.fun/badge/best-arcade-game-20261201-2000.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
+[![rank](https://make.fun/badge/best-arcade-game-20261201-2000/jihoonbaee/best-arcade-game-20261201-2000/rank.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000/leaderboard)
+[![reward](https://make.fun/badge/best-arcade-game-20261201-2000/jihoonbaee/best-arcade-game-20261201-2000/reward.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000)
 
 ## How to play
 
