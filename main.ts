@@ -1,12 +1,13 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// NEON SWARM — make.fun best-arcade-game entry (Node 22+, standard library only). The game is this
+// directory's game/ folder: plain static files a desktop browser loads offline (game/index.html plus
+// its ES modules in game/src/), no third-party library, no network request, and this entrypoint
+// hands it in. It copies game/ and screenshots/ from beside this file into the output directory
+// (/output in the grader's container, MAKEFUN_OUTPUT_DIR outside it) and writes dossier.json there —
+// the summary the judge reads — with the vendored make.fun library. NEON SWARM is a neon canvas
+// arcade shooter: steer the ship, chain kills into a x8 combo, and survive deterministic seeded
+// waves of five enemy kinds (drones, darts, tanks, weavers, bombers), with pickups, shields, pause
+// and a game-over screen. Four PNG screenshots in screenshots/ back it; the first by name is the
+// cover.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -21,6 +22,7 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const GAME_TITLE = 'NEON SWARM';
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -50,6 +52,9 @@ try {
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
 }
+
+const screenshotCount = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
+console.log(`${GAME_TITLE}: dossier.json written (${screenshotCount} screenshots)`);
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
 
